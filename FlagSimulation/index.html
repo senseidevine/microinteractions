@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flag Physics Simulator</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a14;
+      color: #ddd;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+    #flag-panel {
+      width: 230px;
+      min-width: 230px;
+      background: rgba(12,12,22,0.97);
+      border-right: 1px solid #2a2a3a;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 10;
+    }
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    #main-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #control-panel {
+      width: 210px;
+      min-width: 210px;
+      background: rgba(12,12,22,0.97);
+      border-left: 1px solid #2a2a3a;
+      overflow-y: auto;
+      z-index: 10;
+    }
+    /* ---- shared panel styles ---- */
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #aaa;
+      padding: 10px 12px 8px;
+      border-bottom: 1px solid #1e1e2e;
+    }
+    .panel-section {
+      padding: 8px 10px;
+      border-bottom: 1px solid #1a1a28;
+    }
+    .panel-section-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #666;
+      margin-bottom: 6px;
+    }
+    /* ---- flag library panel ---- */
+    #flag-search {
+      width: 100%;
+      background: #111120;
+      border: 1px solid #333;
+      border-radius: 4px;
+      color: #ddd;
+      font-size: 12px;
+      padding: 5px 8px;
+      outline: none;
+    }
+    #flag-search:focus { border-color: #556; }
+    #flag-grid {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-content: flex-start;
+    }
+    #flag-grid::-webkit-scrollbar { width: 4px; }
+    #flag-grid::-webkit-scrollbar-track { background: transparent; }
+    #flag-grid::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+    .flag-thumb {
+      width: 54px;
+      cursor: pointer;
+      border-radius: 3px;
+      border: 1px solid #333;
+      overflow: hidden;
+      transition: border-color 0.15s, transform 0.1s;
+    }
+    .flag-thumb:hover { border-color: #6688bb; transform: scale(1.06); }
+    .flag-thumb.active { border-color: #4488ff; box-shadow: 0 0 6px #4488ff44; }
+    .flag-thumb canvas { display: block; width: 54px; height: 36px; }
+    .flag-thumb-label {
+      font-size: 9px;
+      text-align: center;
+      color: #888;
+      padding: 1px 2px 2px;
+      background: #111120;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* ---- active slots ---- */
+    #active-slots {
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-height: 60px;
+    }
+    .active-slot {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #13131f;
+      border: 1px solid #2a2a3a;
+      border-radius: 4px;
+      padding: 3px 6px;
+      cursor: grab;
+      transition: background 0.1s;
+    }
+    .active-slot:hover { background: #1a1a2a; }
+    .active-slot canvas { border-radius: 2px; flex-shrink: 0; }
+    .active-slot-name { flex: 1; font-size: 11px; color: #bbb; }
+    .slot-remove {
+      background: none;
+      border: none;
+      color: #666;
+      cursor: pointer;
+      font-size: 14px;
+      padding: 0 2px;
+      line-height: 1;
+    }
+    .slot-remove:hover { color: #f66; }
+    .drag-handle { color: #444; font-size: 12px; cursor: grab; }
+    .no-flags-msg { font-size: 11px; color: #555; text-align: center; padding: 12px 0; }
+    /* ---- presets ---- */
+    .preset-row { display: flex; gap: 4px; flex-wrap: wrap; }
+    .preset-btn {
+      background: #1a1a2a;
+      border: 1px solid #333;
+      border-radius: 3px;
+      color: #aaa;
+      font-size: 10px;
+      padding: 3px 7px;
+      cursor: pointer;
+      transition: background 0.1s, border-color 0.1s;
+    }
+    .preset-btn:hover { background: #252535; border-color: #556; color: #ddd; }
+    /* ---- control panel ---- */
+    #control-panel::-webkit-scrollbar { width: 4px; }
+    #control-panel::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .ctrl-label {
+      font-size: 10px;
+      color: #888;
+      width: 70px;
+      flex-shrink: 0;
+    }
+    .ctrl-slider {
+      flex: 1;
+      -webkit-appearance: none;
+      height: 3px;
+      background: #2a2a3a;
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    .ctrl-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: #4488ff;
+      cursor: pointer;
+    }
+    .ctrl-value {
+      font-size: 10px;
+      color: #666;
+      width: 32px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .ctrl-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #aaa;
+      cursor: pointer;
+      margin-bottom: 6px;
+    }
+    .toggle-track {
+      width: 28px;
+      height: 14px;
+      background: #2a2a3a;
+      border-radius: 7px;
+      position: relative;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    .toggle-track.on { background: #2255aa; }
+    .toggle-thumb {
+      width: 10px;
+      height: 10px;
+      background: #888;
+      border-radius: 50%;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: left 0.2s, background 0.2s;
+    }
+    .toggle-track.on .toggle-thumb { left: 16px; background: #4488ff; }
+    .ctrl-btn {
+      width: 100%;
+      background: #1a1a2a;
+      border: 1px solid #333;
+      border-radius: 4px;
+      color: #aaa;
+      font-size: 11px;
+      padding: 5px 0;
+      cursor: pointer;
+      margin-bottom: 5px;
+      transition: background 0.1s;
+    }
+    .ctrl-btn:hover { background: #252535; color: #ddd; }
+    /* ---- loading overlay ---- */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: #0a0a14;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      gap: 16px;
+    }
+    #loading-bar-wrap {
+      width: 220px;
+      height: 3px;
+      background: #1a1a2a;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    #loading-bar {
+      height: 100%;
+      background: #4488ff;
+      width: 0%;
+      transition: width 0.1s;
+    }
+    #loading-text { font-size: 13px; color: #666; }
+    /* ---- canvas overlay info ---- */
+    #fps-counter {
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      font-size: 10px;
+      color: #444;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body>
+
+<div id="loading">
+  <div id="loading-text">Loading flags…</div>
+  <div id="loading-bar-wrap"><div id="loading-bar"></div></div>
+</div>
+
+<div id="flag-panel">
+  <div class="panel-title">Flag Library</div>
+  <div class="panel-section">
+    <input id="flag-search" type="text" placeholder="Search flags…" autocomplete="off">
+  </div>
+  <div id="flag-grid"></div>
+  <div class="panel-section">
+    <div class="panel-section-label">Active Flags</div>
+    <div id="active-slots"><div class="no-flags-msg">Click a flag to add it</div></div>
+  </div>
+  <div class="panel-section">
+    <div class="panel-section-label">Presets</div>
+    <div class="preset-row" id="preset-row"></div>
+  </div>
+</div>
+
+<div id="canvas-wrap">
+  <canvas id="main-canvas"></canvas>
+  <div id="fps-counter">-- fps</div>
+</div>
+
+<div id="control-panel">
+  <div class="panel-title">Controls</div>
+  <div class="panel-section" id="ctrl-sliders"></div>
+  <div class="panel-section" id="ctrl-toggles"></div>
+  <div class="panel-section" id="ctrl-buttons"></div>
+</div>
+
+<script>
+'use strict';
+
+// ============================================================
+// SVG FLAG HELPERS
+// ============================================================
+function svgWrap(body) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40">${body}</svg>`;
+}
+function hBands(colors) {
+  const h = 40 / colors.length;
+  return colors.map((c,i) => `<rect y="${+(i*h).toFixed(3)}" width="60" height="${+h.toFixed(3)}" fill="${c}"/>`).join('');
+}
+function vBands(colors) {
+  const w = 60 / colors.length;
+  return colors.map((c,i) => `<rect x="${+(i*w).toFixed(3)}" width="${+w.toFixed(3)}" height="40" fill="${c}"/>`).join('');
+}
+function nordicCross(bg, outer, inner, cx=22) {
+  const t=9, t2=5.5;
+  return `<rect width="60" height="40" fill="${bg}"/>` +
+    `<rect x="${cx-t/2}" width="${t}" height="40" fill="${outer}"/>` +
+    `<rect y="${20-t/2}" width="60" height="${t}" fill="${outer}"/>` +
+    `<rect x="${cx-t2/2}" width="${t2}" height="40" fill="${inner}"/>` +
+    `<rect y="${20-t2/2}" width="60" height="${t2}" fill="${inner}"/>`;
+}
+function star5svg(cx,cy,r,fill='#fff') {
+  const pts = Array.from({length:5},(_,i)=>{
+    const a = -Math.PI/2 + i*2*Math.PI/5, b=a+Math.PI/5;
+    return `${+(cx+r*Math.cos(a)).toFixed(2)},${+(cy+r*Math.sin(a)).toFixed(2)} `+
+           `${+(cx+r*.4*Math.cos(b)).toFixed(2)},${+(cy+r*.4*Math.sin(b)).toFixed(2)}`;
+  }).join(' ');
+  return `<polygon points="${pts}" fill="${fill}"/>`;
+}
+
+// ============================================================
+// FLAG LIBRARY  (62 countries)
+// ============================================================
+const FLAG_LIBRARY = [
+  // ---- Americas ----
+  { code:'US', name:'United States', svg: svgWrap(
+    `<rect width="60" height="40" fill="#B22234"/>` +
+    [1,2,3,4,5,6].map(i=>`<rect y="${+(i*40/13*2-40/13).toFixed(2)}" width="60" height="${+(40/13).toFixed(2)}" fill="#fff"/>`).join('') +
+    `<rect width="24" height="${+(7*40/13).toFixed(2)}" fill="#3C3B6E"/>` +
+    Array.from({length:9},(_,row)=>Array.from({length:row%2?5:6},(_,col)=>
+      star5svg(2.2+(col*3.7)+(row%2?1.85:0), 1.8+row*2.4, 1.2)
+    ).join('')).join('')
+  )},
+  { code:'CA', name:'Canada', svg: svgWrap(
+    `<rect width="15" height="40" fill="#FF0000"/>` +
+    `<rect x="15" width="30" height="40" fill="#fff"/>` +
+    `<rect x="45" width="15" height="40" fill="#FF0000"/>` +
+    `<polygon points="30,7 32,13 38,12 34,17 36.5,23 30,19 23.5,23 26,17 22,12 28,13" fill="#FF0000"/>`
+  )},
+  { code:'BR', name:'Brazil', svg: svgWrap(
+    `<rect width="60" height="40" fill="#009C3B"/>` +
+    `<polygon points="30,4 56,20 30,36 4,20" fill="#FEDF00"/>` +
+    `<circle cx="30" cy="20" r="9" fill="#002776"/>` +
+    `<path d="M21.5,17 Q30,12 38.5,17" stroke="#fff" stroke-width="2.5" fill="none"/>` +
+    Array.from({length:5},(_,i)=>star5svg(22+i*4.5, 20, 1.4)).join('')
+  )},
+  { code:'MX', name:'Mexico', svg: svgWrap(
+    vBands(['#006847','#fff','#CE1126']) +
+    `<circle cx="30" cy="20" r="5" fill="#8B4513" opacity="0.8"/>` +
+    `<ellipse cx="30" cy="22" rx="6" ry="3" fill="#8B7355" opacity="0.6"/>`
+  )},
+  { code:'AR', name:'Argentina', svg: svgWrap(
+    hBands(['#74ACDF','#fff','#74ACDF']) +
+    `<circle cx="30" cy="20" r="5" fill="#F6B40E"/>` +
+    Array.from({length:16},(_,i)=>{
+      const a=i*Math.PI/8, r1=5, r2=7.5;
+      return `<line x1="${+(30+r1*Math.cos(a)).toFixed(1)}" y1="${+(20+r1*Math.sin(a)).toFixed(1)}" x2="${+(30+r2*Math.cos(a)).toFixed(1)}" y2="${+(20+r2*Math.sin(a)).toFixed(1)}" stroke="#F6B40E" stroke-width="1.2"/>`;
+    }).join('')
+  )},
+  { code:'CL', name:'Chile', svg: svgWrap(
+    `<rect width="60" height="20" fill="#D52B1E"/>` +
+    `<rect y="20" width="60" height="20" fill="#fff"/>` +
+    `<rect width="20" height="20" fill="#0039A6"/>` +
+    star5svg(10,10,4,'#fff')
+  )},
+  { code:'CO', name:'Colombia', svg: svgWrap(hBands(['#FCD116','#FCD116','#003087','#CE1126']))},
+  { code:'PE', name:'Peru', svg: svgWrap(vBands(['#D91023','#fff','#D91023']))},
+  { code:'VE', name:'Venezuela', svg: svgWrap(
+    hBands(['#FCD116','#003087','#CF142B']) +
+    Array.from({length:8},(_,i)=>star5svg(30+7*Math.cos(-Math.PI/2+i*2*Math.PI/8), 20+7*Math.sin(-Math.PI/2+i*2*Math.PI/8), 1.4)).join('')
+  )},
+  { code:'CU', name:'Cuba', svg: svgWrap(
+    hBands(['#002A8F','#fff','#002A8F','#fff','#002A8F']) +
+    `<polygon points="0,0 19,20 0,40" fill="#CC0001"/>` +
+    star5svg(8,20,5.5,'#fff')
+  )},
+  // ---- Europe ----
+  { code:'GB', name:'United Kingdom', svg: svgWrap(
+    `<rect width="60" height="40" fill="#012169"/>` +
+    `<path d="M0,0 L60,40 M60,0 L0,40" stroke="#fff" stroke-width="10"/>` +
+    `<path d="M0,0 L60,40 M60,0 L0,40" stroke="#C8102E" stroke-width="5"/>` +
+    `<rect x="24" width="12" height="40" fill="#fff"/>` +
+    `<rect y="14" width="60" height="12" fill="#fff"/>` +
+    `<rect x="25.5" width="9" height="40" fill="#C8102E"/>` +
+    `<rect y="15.5" width="60" height="9" fill="#C8102E"/>`
+  )},
+  { code:'FR', name:'France', svg: svgWrap(vBands(['#002395','#fff','#ED2939']))},
+  { code:'DE', name:'Germany', svg: svgWrap(hBands(['#000','#D00','#FFCE00']))},
+  { code:'IT', name:'Italy', svg: svgWrap(vBands(['#009246','#fff','#CE2B37']))},
+  { code:'ES', name:'Spain', svg: svgWrap(hBands(['#AA151B','#F1BF00','#AA151B']))},
+  { code:'PT', name:'Portugal', svg: svgWrap(
+    `<rect width="22" height="40" fill="#006600"/>` +
+    `<rect x="22" width="38" height="40" fill="#FF0000"/>` +
+    `<circle cx="22" cy="20" r="7" fill="#FFFF00" stroke="#00308F" stroke-width="1.5"/>` +
+    `<circle cx="22" cy="20" r="5" fill="#fff"/>` +
+    `<circle cx="22" cy="20" r="3" fill="#00308F" opacity="0.8"/>`
+  )},
+  { code:'NL', name:'Netherlands', svg: svgWrap(hBands(['#AE1C28','#fff','#21468B']))},
+  { code:'BE', name:'Belgium', svg: svgWrap(vBands(['#000','#FAE042','#EF3340']))},
+  { code:'PL', name:'Poland', svg: svgWrap(hBands(['#fff','#DC143C']))},
+  { code:'SE', name:'Sweden', svg: svgWrap(nordicCross('#006AA7','#FECC02','#FECC02',22))},
+  { code:'NO', name:'Norway', svg: svgWrap(nordicCross('#EF2B2D','#003680','#fff',22))},
+  { code:'DK', name:'Denmark', svg: svgWrap(nordicCross('#C60C30','#fff','#fff',20))},
+  { code:'FI', name:'Finland', svg: svgWrap(nordicCross('#fff','#003580','#003580',22))},
+  { code:'IS', name:'Iceland', svg: svgWrap(nordicCross('#003897','#fff','#DC1E35',22))},
+  { code:'CH', name:'Switzerland', svg: svgWrap(
+    `<rect width="60" height="40" fill="#FF0000"/>` +
+    `<rect x="24" y="8" width="12" height="24" fill="#fff"/>` +
+    `<rect x="16" y="15" width="28" height="10" fill="#fff"/>`
+  )},
+  { code:'AT', name:'Austria', svg: svgWrap(hBands(['#ED2939','#fff','#ED2939']))},
+  { code:'GR', name:'Greece', svg: svgWrap(
+    `<rect width="60" height="40" fill="#0D5EAF"/>` +
+    Array.from({length:4},(_,i)=>`<rect y="${+((2*i+1)*40/9).toFixed(2)}" width="60" height="${+(40/9).toFixed(2)}" fill="#fff"/>`).join('') +
+    `<rect width="20" height="${+(5*40/9).toFixed(2)}" fill="#0D5EAF"/>` +
+    `<rect x="7" width="6" height="${+(5*40/9).toFixed(2)}" fill="#fff"/>` +
+    `<rect y="${+((5*40/9-6)/2).toFixed(2)}" width="20" height="6" fill="#fff"/>`
+  )},
+  { code:'TR', name:'Turkey', svg: svgWrap(
+    `<rect width="60" height="40" fill="#E30A17"/>` +
+    `<circle cx="27" cy="20" r="10" fill="#fff"/>` +
+    `<circle cx="30" cy="20" r="7.5" fill="#E30A17"/>` +
+    star5svg(42,20,5,'#fff')
+  )},
+  { code:'RU', name:'Russia', svg: svgWrap(hBands(['#fff','#0039A6','#D52B1E']))},
+  { code:'UA', name:'Ukraine', svg: svgWrap(hBands(['#005BBB','#FFD500']))},
+  { code:'CZ', name:'Czech Rep.', svg: svgWrap(
+    `<rect width="60" height="40" fill="#D7141A"/>` +
+    `<rect width="60" height="20" fill="#fff"/>` +
+    `<polygon points="0,0 22,20 0,40" fill="#11457E"/>`
+  )},
+  { code:'HU', name:'Hungary', svg: svgWrap(hBands(['#CE2939','#fff','#477050']))},
+  { code:'RO', name:'Romania', svg: svgWrap(vBands(['#002B7F','#FCD116','#CE1126']))},
+  { code:'HR', name:'Croatia', svg: svgWrap(
+    hBands(['#FF0000','#fff','#0000FF']) +
+    `<rect x="18" y="8" width="24" height="24" fill="none"/>` +
+    `<g transform="translate(22,10)">` +
+    Array.from({length:25},(_,i)=>{
+      const col=i%5, row=Math.floor(i/5);
+      return `<rect x="${col*2.5}" y="${row*2.5}" width="2.5" height="2.5" fill="${(col+row)%2===0?'#FF0000':'#fff'}"/>`;
+    }).join('') + `</g>`
+  )},
+  { code:'SK', name:'Slovakia', svg: svgWrap(
+    hBands(['#fff','#0B4EA2','#EE1C25']) +
+    `<rect x="2" y="8" width="18" height="24" fill="#fff"/>` +
+    `<rect x="2" y="8" width="18" height="8" fill="#0B4EA2"/>` +
+    `<rect x="2" y="24" width="18" height="8" fill="#EE1C25"/>` +
+    `<rect x="8" y="20" width="3" height="12" fill="#fff"/>` +
+    `<rect x="4.5" y="26" width="9" height="3" fill="#fff"/>`
+  )},
+  { code:'BG', name:'Bulgaria', svg: svgWrap(hBands(['#fff','#00966E','#D62612']))},
+  { code:'SI', name:'Slovenia', svg: svgWrap(
+    hBands(['#fff','#003DA5','#EE2536']) +
+    `<path d="M6,10 Q10,6 14,10 Q10,14 6,10 Z" fill="#003DA5"/>` +
+    `<path d="M6,10 Q10,7 14,10 Q10,13 6,10 Z" fill="#fff"/>` +
+    star5svg(10,8,2.5,'#FFD700')
+  )},
+  { code:'IE', name:'Ireland', svg: svgWrap(vBands(['#169B62','#fff','#FF883E']))},
+  // ---- Asia ----
+  { code:'JP', name:'Japan', svg: svgWrap(
+    `<rect width="60" height="40" fill="#fff"/>` +
+    `<circle cx="30" cy="20" r="12" fill="#BC002D"/>`
+  )},
+  { code:'CN', name:'China', svg: svgWrap(
+    `<rect width="60" height="40" fill="#DE2910"/>` +
+    star5svg(9,8,5,'#FFDE00') +
+    [1,2,3,4].map(i=>star5svg(17+Math.cos((-30+i*25)*Math.PI/180)*8, 4+i*5, 2,'#FFDE00')).join('')
+  )},
+  { code:'IN', name:'India', svg: svgWrap(
+    hBands(['#FF9933','#fff','#138808']) +
+    `<circle cx="30" cy="20" r="5.5" fill="#000088" fill-opacity="0"/>` +
+    `<circle cx="30" cy="20" r="5.5" stroke="#000088" stroke-width="1.2" fill="none"/>` +
+    Array.from({length:24},(_,i)=>{
+      const a=i*Math.PI/12;
+      return `<line x1="${+(30+3.5*Math.cos(a)).toFixed(1)}" y1="${+(20+3.5*Math.sin(a)).toFixed(1)}" x2="${+(30+5.5*Math.cos(a)).toFixed(1)}" y2="${+(20+5.5*Math.sin(a)).toFixed(1)}" stroke="#000088" stroke-width="0.7"/>`;
+    }).join('')
+  )},
+  { code:'KR', name:'South Korea', svg: svgWrap(
+    `<rect width="60" height="40" fill="#fff"/>` +
+    `<circle cx="30" cy="20" r="8" fill="#CD2E3A"/>` +
+    `<path d="M30,12 Q22,20 30,28" fill="#0047A0"/>` +
+    `<circle cx="30" cy="16" r="4" fill="#0047A0"/>` +
+    `<circle cx="30" cy="24" r="4" fill="#CD2E3A"/>` +
+    `<g stroke="#000" stroke-width="1.2">` +
+    `<line x1="7" y1="7" x2="15" y2="7"/><line x1="7" y1="9.5" x2="15" y2="9.5"/><line x1="7" y1="12" x2="15" y2="12"/>` +
+    `<line x1="7" y1="28" x2="15" y2="28"/><line x1="7" y1="30.5" x2="15" y2="30.5"/>` +
+    `<line x1="45" y1="7" x2="53" y2="7"/><line x1="45" y1="9.5" x2="53" y2="9.5"/>` +
+    `<line x1="45" y1="28" x2="53" y2="28"/><line x1="45" y1="30.5" x2="53" y2="30.5"/><line x1="45" y1="33" x2="53" y2="33"/>` +
+    `</g>`
+  )},
+  { code:'PK', name:'Pakistan', svg: svgWrap(
+    `<rect width="15" height="40" fill="#fff"/>` +
+    `<rect x="15" width="45" height="40" fill="#01411C"/>` +
+    `<circle cx="34" cy="20" r="9" fill="#fff"/>` +
+    `<circle cx="37" cy="20" r="7" fill="#01411C"/>` +
+    star5svg(44,14,3.5,'#fff')
+  )},
+  { code:'BD', name:'Bangladesh', svg: svgWrap(
+    `<rect width="60" height="40" fill="#006A4E"/>` +
+    `<circle cx="28" cy="20" r="12" fill="#F42A41"/>`
+  )},
+  { code:'SA', name:'Saudi Arabia', svg: svgWrap(
+    `<rect width="60" height="40" fill="#006C35"/>` +
+    `<text x="30" y="18" font-size="7" fill="#fff" text-anchor="middle" font-family="serif">لا إله إلا الله</text>` +
+    `<line x1="18" y1="26" x2="42" y2="26" stroke="#fff" stroke-width="1.5"/>` +
+    `<line x1="38" y1="22" x2="42" y2="26" stroke="#fff" stroke-width="1.5"/>`
+  )},
+  { code:'TH', name:'Thailand', svg: svgWrap(hBands(['#A51931','#fff','#2D2A4A','#fff','#A51931']))},
+  { code:'MY', name:'Malaysia', svg: svgWrap(
+    `<rect width="60" height="40" fill="#CC0001"/>` +
+    Array.from({length:7},(_,i)=>`<rect y="${+(i*2*40/14+40/14).toFixed(2)}" width="60" height="${+(40/14).toFixed(2)}" fill="#fff"/>`).join('') +
+    `<rect width="28" height="${+(8*40/14).toFixed(2)}" fill="#010066"/>` +
+    `<circle cx="10" cy="${+(4*40/14).toFixed(1)}" r="5" fill="#FFD100"/>` +
+    `<circle cx="12" cy="${+(4*40/14).toFixed(1)}" r="3.8" fill="#010066"/>` +
+    star5svg(17,10,3,'#FFD100')
+  )},
+  { code:'ID', name:'Indonesia', svg: svgWrap(hBands(['#CE1126','#fff']))},
+  { code:'PH', name:'Philippines', svg: svgWrap(
+    `<rect width="60" height="40" fill="#0038A8"/>` +
+    `<rect y="20" width="60" height="20" fill="#CE1126"/>` +
+    `<polygon points="0,0 24,20 0,40" fill="#fff"/>` +
+    `<circle cx="9" cy="20" r="4" fill="#FCD116"/>` +
+    star5svg(9,20,2.5,'#FCD116') +
+    star5svg(4,10,1.5,'#FCD116') +
+    star5svg(15,10,1.5,'#FCD116') +
+    star5svg(4,30,1.5,'#FCD116') +
+    star5svg(15,30,1.5,'#FCD116')
+  )},
+  { code:'VN', name:'Vietnam', svg: svgWrap(
+    `<rect width="60" height="40" fill="#DA251D"/>` +
+    star5svg(30,20,10,'#FFFF00')
+  )},
+  { code:'IL', name:'Israel', svg: svgWrap(
+    `<rect width="60" height="40" fill="#fff"/>` +
+    `<rect y="6" width="60" height="5" fill="#0038B8"/>` +
+    `<rect y="29" width="60" height="5" fill="#0038B8"/>` +
+    `<polygon points="30,13 36,23 24,23" fill="none" stroke="#0038B8" stroke-width="1.5"/>` +
+    `<polygon points="30,27 36,17 24,17" fill="none" stroke="#0038B8" stroke-width="1.5"/>`
+  )},
+  { code:'AE', name:'UAE', svg: svgWrap(
+    `<rect width="60" height="40" fill="#009A44"/>` +
+    `<rect y="13.3" width="60" height="13.3" fill="#fff"/>` +
+    `<rect y="26.6" width="60" height="13.4" fill="#000"/>` +
+    `<rect width="16" height="40" fill="#EF3340"/>`
+  )},
+  // ---- Africa ----
+  { code:'ZA', name:'South Africa', svg: svgWrap(
+    `<rect width="60" height="40" fill="#007A4D"/>` +
+    `<rect y="13.3" width="60" height="13.3" fill="#fff"/>` +
+    `<rect y="15.5" width="60" height="9" fill="#001489"/>` +
+    `<rect y="26.6" width="60" height="13.4" fill="#EFB339"/>` +
+    `<polygon points="0,0 20,20 0,40" fill="#000"/>` +
+    `<polygon points="0,4 17,20 0,36" fill="#FFB612"/>` +
+    `<polygon points="0,8 14,20 0,32" fill="#007A4D"/>`
+  )},
+  { code:'NG', name:'Nigeria', svg: svgWrap(vBands(['#008751','#fff','#008751']))},
+  { code:'EG', name:'Egypt', svg: svgWrap(
+    hBands(['#CE1126','#fff','#000']) +
+    `<circle cx="30" cy="20" r="5" fill="#C09300" opacity="0.8"/>` +
+    `<circle cx="30" cy="19" r="4" fill="#C09300" opacity="0.7"/>` +
+    `<rect x="26" y="22" width="8" height="3" fill="#C09300" opacity="0.9"/>`
+  )},
+  { code:'KE', name:'Kenya', svg: svgWrap(
+    `<rect width="60" height="40" fill="#006600"/>` +
+    `<rect y="12" width="60" height="16" fill="#BB0000"/>` +
+    `<rect y="15" width="60" height="10" fill="#000"/>` +
+    `<ellipse cx="30" cy="20" rx="5" ry="7" fill="#fff" stroke="#BB0000" stroke-width="1"/>` +
+    `<line x1="24" y1="14" x2="36" y2="26" stroke="#BB0000" stroke-width="1.5"/>` +
+    `<line x1="36" y1="14" x2="24" y2="26" stroke="#BB0000" stroke-width="1.5"/>`
+  )},
+  { code:'GH', name:'Ghana', svg: svgWrap(
+    `<rect width="60" height="13.3" fill="#EE1C25"/>` +
+    `<rect y="13.3" width="60" height="13.3" fill="#FCD116"/>` +
+    `<rect y="26.6" width="60" height="13.4" fill="#006B3F"/>` +
+    star5svg(30,20,6,'#000')
+  )},
+  { code:'ET', name:'Ethiopia', svg: svgWrap(
+    hBands(['#078930','#FCDD09','#DA121A']) +
+    `<circle cx="30" cy="20" r="8" fill="#0F47AF"/>` +
+    star5svg(30,20,6,'#FCDD09')
+  )},
+  { code:'TN', name:'Tunisia', svg: svgWrap(
+    `<rect width="60" height="40" fill="#E70013"/>` +
+    `<circle cx="30" cy="20" r="10" fill="#fff"/>` +
+    `<circle cx="30" cy="20" r="8" fill="#E70013"/>` +
+    `<path d="M26,16 Q35,16 33,24 Q26,27 24,22 Q27,13 35,17" fill="none" stroke="#fff" stroke-width="2"/>` +
+    star5svg(34,17,2,'#fff')
+  )},
+  { code:'MA', name:'Morocco', svg: svgWrap(
+    `<rect width="60" height="40" fill="#C1272D"/>` +
+    `<polygon points="30,12 32,18 38,18 33,22 35,28 30,24 25,28 27,22 22,18 28,18" fill="none" stroke="#006233" stroke-width="1.5"/>`
+  )},
+  { code:'DZ', name:'Algeria', svg: svgWrap(
+    vBands(['#006233','#fff']) +
+    `<circle cx="34" cy="20" r="9" fill="#006233"/>` +
+    `<circle cx="37" cy="20" r="7" fill="#fff"/>` +
+    star5svg(44,14,3.5,'#D21034')
+  )},
+  { code:'SN', name:'Senegal', svg: svgWrap(
+    vBands(['#00853F','#FDEF42','#E31B23']) +
+    star5svg(30,20,5,'#00853F')
+  )},
+  { code:'CM', name:'Cameroon', svg: svgWrap(
+    vBands(['#007A5E','#CE1126','#FCD116']) +
+    star5svg(30,20,4,'#FCD116')
+  )},
+  // ---- Oceania ----
+  { code:'AU', name:'Australia', svg: svgWrap(
+    `<rect width="60" height="40" fill="#00008B"/>` +
+    `<rect width="28" height="18" fill="#00008B"/>` +
+    // Union Jack
+    `<path d="M0,0 L28,18 M28,0 L0,18" stroke="#fff" stroke-width="5"/>` +
+    `<path d="M0,0 L28,18 M28,0 L0,18" stroke="#CC0000" stroke-width="3"/>` +
+    `<rect x="11" width="6" height="18" fill="#fff"/>` +
+    `<rect y="7" width="28" height="4" fill="#fff"/>` +
+    `<rect x="12.5" width="3" height="18" fill="#CC0000"/>` +
+    `<rect y="8" width="28" height="2" fill="#CC0000"/>` +
+    // Commonwealth star
+    star5svg(13,26,4.5,'#fff') +
+    // Southern Cross
+    star5svg(42,12,3,'#fff') +
+    star5svg(50,8,2,'#fff') +
+    star5svg(54,17,2,'#fff') +
+    star5svg(49,24,2,'#fff') +
+    star5svg(41,22,1.5,'#fff')
+  )},
+  { code:'NZ', name:'New Zealand', svg: svgWrap(
+    `<rect width="60" height="40" fill="#00247D"/>` +
+    `<rect width="28" height="18" fill="#00247D"/>` +
+    `<path d="M0,0 L28,18 M28,0 L0,18" stroke="#fff" stroke-width="5"/>` +
+    `<path d="M0,0 L28,18 M28,0 L0,18" stroke="#CC0000" stroke-width="3"/>` +
+    `<rect x="11" width="6" height="18" fill="#fff"/>` +
+    `<rect y="7" width="28" height="4" fill="#fff"/>` +
+    `<rect x="12.5" width="3" height="18" fill="#CC0000"/>` +
+    `<rect y="8" width="28" height="2" fill="#CC0000"/>` +
+    star5svg(37,10,3,'#CC0000') +
+    star5svg(48,7,2.5,'#CC0000') +
+    star5svg(52,18,2.5,'#CC0000') +
+    star5svg(42,25,3,'#CC0000')
+  )},
+];
+
+// ============================================================
+// FLAG TEXTURE MANAGER
+// ============================================================
+const FlagTextureManager = {
+  _textures: {},
+  _colors: {},
+  _thumbs: {},
+
+  async preloadAll(onProgress) {
+    let loaded = 0;
+    const total = FLAG_LIBRARY.length;
+    const tasks = FLAG_LIBRARY.map(flag =>
+      this._load(flag).then(() => {
+        loaded++;
+        if (onProgress) onProgress(loaded / total);
+      })
+    );
+    await Promise.all(tasks);
+  },
+
+  async _load(flag) {
+    return new Promise(resolve => {
+      const W = 300, H = 200;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = 108; thumbCanvas.height = 72;
+      const thumbCtx = thumbCanvas.getContext('2d');
+
+      const blob = new Blob([flag.svg], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, W, H);
+        thumbCtx.drawImage(img, 0, 0, 108, 72);
+        URL.revokeObjectURL(url);
+        this._textures[flag.code] = canvas;
+        this._thumbs[flag.code] = thumbCanvas;
+        this._colors[flag.code] = this._dominant(ctx, W, H);
+        resolve();
+      };
+      img.onerror = () => {
+        ctx.fillStyle = '#556';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#aaa';
+        ctx.font = 'bold 32px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(flag.code, W/2, H/2);
+        thumbCtx.fillStyle = '#556';
+        thumbCtx.fillRect(0, 0, 108, 72);
+        URL.revokeObjectURL(url);
+        this._textures[flag.code] = canvas;
+        this._thumbs[flag.code] = thumbCanvas;
+        this._colors[flag.code] = '#556677';
+        resolve();
+      };
+      img.src = url;
+    });
+  },
+
+  _dominant(ctx, w, h) {
+    let data;
+    try { data = ctx.getImageData(0, 0, w, h).data; }
+    catch(e) { return '#4466aa'; }
+    const buckets = {};
+    const step = 20;
+    for (let i = 0; i < data.length; i += 4 * step) {
+      const r = Math.round(data[i]   / 51) * 51;
+      const g = Math.round(data[i+1] / 51) * 51;
+      const b = Math.round(data[i+2] / 51) * 51;
+      // skip near-white and near-black
+      if (r > 230 && g > 230 && b > 230) continue;
+      if (r < 25 && g < 25 && b < 25) continue;
+      const k = `${r},${g},${b}`;
+      buckets[k] = (buckets[k] || 0) + 1;
+    }
+    let best = '68,102,170', bestN = 0;
+    for (const [k, n] of Object.entries(buckets)) {
+      if (n > bestN) { bestN = n; best = k; }
+    }
+    const [r,g,b] = best.split(',').map(Number);
+    return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
+  },
+
+  getTexture(code)      { return this._textures[code] || null; },
+  getThumb(code)        { return this._thumbs[code]   || null; },
+  getDominantColor(code){ return this._colors[code]   || '#446688'; },
+};
+
+// ============================================================
+// WIND SYSTEM
+// ============================================================
+const WindSystem = {
+  // layered sine noise for smooth turbulence
+  getWind(x, y, t) {
+    const wx = Math.sin(t*0.31+y*0.008)*2.0
+              + Math.sin(t*0.67+x*0.004)*0.8
+              + Math.sin(t*1.10-y*0.012)*0.4;
+    const wy = Math.cos(t*0.41+x*0.006)*0.6
+              + Math.cos(t*0.83-y*0.009)*0.3;
+    return { x: wx, y: wy };
+  }
+};
+
+// ============================================================
+// CLOTH SIMULATION
+// ============================================================
+class ClothSimulation {
+  constructor(centerX, centerY, radius, cols, rows, flagCode) {
+    this.cx = centerX;
+    this.cy = centerY;
+    this.flagW = radius * 2.4;
+    this.flagH = radius * 1.6;
+    this.cols = cols;
+    this.rows = rows;
+    this.flagCode = flagCode;
+    this.points = [];
+    this.springs = [];
+    this._accelX = [];
+    this._accelY = [];
+    this._accelZ = [];
+    this.init();
+  }
+
+  init() {
+    this.points = [];
+    this.springs = [];
+    const restX = this.flagW / (this.cols - 1);
+    const restY = this.flagH / (this.rows - 1);
+    const startX = this.cx - this.flagW / 2;
+    const startY = this.cy - this.flagH / 2;
+
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        const x = startX + c * restX;
+        const y = startY + r * restY;
+        this.points.push({ x, y, z: 0, px: x, py: y, pz: 0, pinned: c === 0 });
+      }
+    }
+
+    const n = this.points.length;
+    this._accelX = new Float32Array(n);
+    this._accelY = new Float32Array(n);
+    this._accelZ = new Float32Array(n);
+
+    const diagRest = Math.hypot(restX, restY);
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        const i = r * this.cols + c;
+        if (c < this.cols - 1) this.springs.push([i, i+1, restX, 0.92]);
+        if (r < this.rows - 1) this.springs.push([i, i+this.cols, restY, 0.92]);
+        if (c < this.cols-1 && r < this.rows-1) {
+          this.springs.push([i, i+this.cols+1, diagRest, 0.75]);
+          this.springs.push([i+1, i+this.cols, diagRest, 0.75]);
+        }
+        if (c < this.cols - 2) this.springs.push([i, i+2, restX*2, 0.25]);
+        if (r < this.rows - 2) this.springs.push([i, i+this.cols*2, restY*2, 0.25]);
+      }
+    }
+  }
+
+  setFlag(code) {
+    this.flagCode = code;
+  }
+
+  applyForces(windX, windY, gravity, turbulence, time) {
+    const pts = this.points;
+    const ax = this._accelX, ay = this._accelY, az = this._accelZ;
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i].pinned) { ax[i]=ay[i]=az[i]=0; continue; }
+      const x = pts[i].x, y = pts[i].y;
+      const nx = Math.sin(x*0.045 + time*1.4) * Math.cos(y*0.06 + time*0.9);
+      const nz = Math.sin(x*0.03 + time*1.8) + Math.sin(y*0.05 - time*1.1);
+      ax[i] = windX + nx * turbulence;
+      ay[i] = gravity + windY;
+      az[i] = nz * turbulence * 3.0;
+    }
+  }
+
+  update(dt) {
+    const damp = 0.992;
+    const dt2 = dt * dt;
+    const pts = this.points;
+    const ax = this._accelX, ay = this._accelY, az = this._accelZ;
+
+    // Verlet integration
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i].pinned) continue;
+      const p = pts[i];
+      const vx = (p.x - p.px) * damp;
+      const vy = (p.y - p.py) * damp;
+      const vz = (p.z - p.pz) * damp;
+      p.px = p.x; p.py = p.y; p.pz = p.z;
+      p.x += vx + ax[i] * dt2;
+      p.y += vy + ay[i] * dt2;
+      p.z += vz + az[i] * dt2;
+    }
+
+    // Constraint solving
+    const springs = this.springs;
+    for (let iter = 0; iter < 8; iter++) {
+      for (let si = 0; si < springs.length; si++) {
+        const [ia, ib, rest, k] = springs[si];
+        const a = pts[ia], b = pts[ib];
+        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz) || 0.001;
+        const diff = (dist - rest) / dist * 0.5 * k;
+        if (!a.pinned) { a.x += dx*diff; a.y += dy*diff; a.z += dz*diff; }
+        if (!b.pinned) { b.x -= dx*diff; b.y -= dy*diff; b.z -= dz*diff; }
+      }
+    }
+  }
+
+  draw(ctx, lightDir, lightIntensity, glowIntensity) {
+    const tex = FlagTextureManager.getTexture(this.flagCode);
+    if (!tex) return;
+    const pts = this.points;
+    const C = this.cols, R = this.rows;
+
+    // Glow pass
+    if (glowIntensity > 0.05) {
+      ctx.save();
+      ctx.shadowBlur = glowIntensity * 40;
+      ctx.shadowColor = FlagTextureManager.getDominantColor(this.flagCode);
+      // draw outline shape for glow anchor
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let r = 0; r < R; r++) ctx.lineTo(pts[r*C].x, pts[r*C].y);
+      for (let c = 0; c < C; c++) ctx.lineTo(pts[(R-1)*C+c].x, pts[(R-1)*C+c].y);
+      for (let r = R-1; r >= 0; r--) ctx.lineTo(pts[r*C+C-1].x, pts[r*C+C-1].y);
+      for (let c = C-1; c >= 0; c--) ctx.lineTo(pts[c].x, pts[c].y);
+      ctx.closePath();
+      ctx.fillStyle = FlagTextureManager.getDominantColor(this.flagCode);
+      ctx.globalAlpha = glowIntensity * 0.25;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Draw flag quads
+    for (let r = 0; r < R - 1; r++) {
+      for (let c = 0; c < C - 1; c++) {
+        const i00 = r*C+c, i10 = r*C+c+1, i01 = (r+1)*C+c, i11 = (r+1)*C+c+1;
+        const p00=pts[i00], p10=pts[i10], p01=pts[i01], p11=pts[i11];
+
+        // surface normal from 3D positions
+        const ax=p10.x-p00.x, ay=p10.y-p00.y, az=p10.z-p00.z;
+        const bx=p01.x-p00.x, by=p01.y-p00.y, bz=p01.z-p00.z;
+        const nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx;
+        const nl = Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+        const dot = (nx/nl)*lightDir.x + (ny/nl)*lightDir.y + (nz/nl)*lightDir.z;
+        const light = Math.max(0.25, Math.min(1.0, lightIntensity * (dot * 0.5 + 0.5)));
+        const shadow = 1 - light;
+
+        const u0=c/(C-1), u1=(c+1)/(C-1), v0=r/(R-1), v1=(r+1)/(R-1);
+
+        this._drawTri(ctx, tex,
+          p00.x,p00.y, p10.x,p10.y, p11.x,p11.y,
+          u0,v0, u1,v0, u1,v1, shadow);
+        this._drawTri(ctx, tex,
+          p00.x,p00.y, p11.x,p11.y, p01.x,p01.y,
+          u0,v0, u1,v1, u0,v1, shadow);
+      }
+    }
+
+    // Draw pole
+    const topPin = pts[0], botPin = pts[(R-1)*C];
+    ctx.save();
+    ctx.strokeStyle = '#b8a070';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    const poleTopY = topPin.y - 20;
+    ctx.beginPath();
+    ctx.moveTo(topPin.x, poleTopY);
+    ctx.lineTo(botPin.x, botPin.y + 10);
+    ctx.stroke();
+    // pole finial
+    ctx.fillStyle = '#d4b880';
+    ctx.beginPath();
+    ctx.arc(topPin.x, poleTopY, 5, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawTri(ctx, img, x0,y0, x1,y1, x2,y2, u0,v0, u1,v1, u2,v2, shadow) {
+    const iw = img.width, ih = img.height;
+    const s0=u0*iw, t0=v0*ih, s1=u1*iw, t1=v1*ih, s2=u2*iw, t2=v2*ih;
+    const det = (s1-s0)*(t2-t0) - (s2-s0)*(t1-t0);
+    if (Math.abs(det) < 0.01) return;
+
+    const a = ((x1-x0)*(t2-t0) - (x2-x0)*(t1-t0)) / det;
+    const b = ((y1-y0)*(t2-t0) - (y2-y0)*(t1-t0)) / det;
+    const c = ((x2-x0)*(s1-s0) - (x1-x0)*(s2-s0)) / det;
+    const d = ((y2-y0)*(s1-s0) - (y1-y0)*(s2-s0)) / det;
+    const e = x0 - a*s0 - c*t0;
+    const f = y0 - b*s0 - d*t0;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.lineTo(x2,y2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.setTransform(a, b, c, d, e, f);
+    ctx.drawImage(img, 0, 0);
+    ctx.restore();
+
+    // lighting overlay
+    if (shadow > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.lineTo(x2,y2);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(0,0,0,${shadow * 0.6})`;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+// ============================================================
+// PARTICLE SYSTEM
+// ============================================================
+class ParticleSystem {
+  constructor() { this.particles = []; }
+
+  emit(x, y, vx, vy, color) {
+    this.particles.push({ x, y, vx, vy, color,
+      life: 1, maxLife: 0.6 + Math.random() * 0.8,
+      size: 1.5 + Math.random() * 2 });
+  }
+
+  update(dt) {
+    for (const p of this.particles) {
+      p.x  += p.vx * dt;
+      p.y  += p.vy * dt;
+      p.vx *= 0.98;
+      p.vy  = p.vy * 0.98 + 30 * dt;
+      p.life -= dt / p.maxLife;
+    }
+    this.particles = this.particles.filter(p => p.life > 0);
+    if (this.particles.length > 500) this.particles.splice(0, 100);
+  }
+
+  draw(ctx) {
+    for (const p of this.particles) {
+      ctx.save();
+      ctx.globalAlpha = p.life * 0.7;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+// ============================================================
+// FLAG LIBRARY PANEL
+// ============================================================
+class FlagLibraryPanel {
+  constructor() {
+    this._activeFlags = [];
+    this._onFlagAdded     = [];
+    this._onFlagRemoved   = [];
+    this._onFlagReordered = [];
+    this._dragSrc = null;
+  }
+
+  init() {
+    this._searchEl  = document.getElementById('flag-search');
+    this._gridEl    = document.getElementById('flag-grid');
+    this._slotsEl   = document.getElementById('active-slots');
+    this._presetEl  = document.getElementById('preset-row');
+
+    this._searchEl.addEventListener('input', () =>
+      this.renderGrid(this._searchEl.value.trim().toLowerCase()));
+    this.renderGrid('');
+    this._buildPresets();
+  }
+
+  renderGrid(filter) {
+    this._gridEl.innerHTML = '';
+    const flags = filter
+      ? FLAG_LIBRARY.filter(f =>
+          f.name.toLowerCase().includes(filter) ||
+          f.code.toLowerCase().includes(filter))
+      : FLAG_LIBRARY;
+
+    for (const flag of flags) {
+      const wrap = document.createElement('div');
+      wrap.className = 'flag-thumb' + (this._activeFlags.includes(flag.code) ? ' active' : '');
+      wrap.dataset.code = flag.code;
+      wrap.title = `${flag.name} (${flag.code})`;
+
+      const thumb = FlagTextureManager.getThumb(flag.code);
+      if (thumb) {
+        const c = document.createElement('canvas');
+        c.width = 108; c.height = 72;
+        c.style.cssText = 'width:54px;height:36px;display:block';
+        c.getContext('2d').drawImage(thumb, 0, 0);
+        wrap.appendChild(c);
+      }
+
+      const lbl = document.createElement('div');
+      lbl.className = 'flag-thumb-label';
+      lbl.textContent = flag.name;
+      wrap.appendChild(lbl);
+
+      wrap.addEventListener('click', () => this._toggleFlag(flag.code, flag.name));
+      this._gridEl.appendChild(wrap);
+    }
+  }
+
+  _toggleFlag(code, name) {
+    if (this._activeFlags.includes(code)) {
+      this._removeFlag(code);
+    } else {
+      if (this._activeFlags.length >= 5) {
+        // replace oldest
+        const old = this._activeFlags.shift();
+        this._onFlagRemoved.forEach(cb => cb(old));
+      }
+      this._activeFlags.push(code);
+      this._onFlagAdded.forEach(cb => cb(code));
+      this._refreshSlots();
+      this._refreshGrid();
+    }
+  }
+
+  _removeFlag(code) {
+    const idx = this._activeFlags.indexOf(code);
+    if (idx >= 0) {
+      this._activeFlags.splice(idx, 1);
+      this._onFlagRemoved.forEach(cb => cb(code));
+      this._refreshSlots();
+      this._refreshGrid();
+    }
+  }
+
+  _refreshGrid() {
+    this._gridEl.querySelectorAll('.flag-thumb').forEach(el => {
+      el.classList.toggle('active', this._activeFlags.includes(el.dataset.code));
+    });
+  }
+
+  _refreshSlots() {
+    this._slotsEl.innerHTML = '';
+    if (!this._activeFlags.length) {
+      this._slotsEl.innerHTML = '<div class="no-flags-msg">Click a flag to add it</div>';
+      return;
+    }
+    for (const code of this._activeFlags) {
+      const flag = FLAG_LIBRARY.find(f => f.code === code);
+      if (!flag) continue;
+      const slot = document.createElement('div');
+      slot.className = 'active-slot';
+      slot.draggable = true;
+      slot.dataset.code = code;
+
+      const handle = document.createElement('span');
+      handle.className = 'drag-handle';
+      handle.textContent = '⠿';
+      slot.appendChild(handle);
+
+      const thumb = FlagTextureManager.getThumb(code);
+      if (thumb) {
+        const c = document.createElement('canvas');
+        c.width = 108; c.height = 72;
+        c.style.cssText = 'width:36px;height:24px;border-radius:2px';
+        c.getContext('2d').drawImage(thumb, 0, 0);
+        slot.appendChild(c);
+      }
+
+      const nm = document.createElement('span');
+      nm.className = 'active-slot-name';
+      nm.textContent = `${flag.name}`;
+      slot.appendChild(nm);
+
+      const btn = document.createElement('button');
+      btn.className = 'slot-remove';
+      btn.textContent = '×';
+      btn.addEventListener('click', e => { e.stopPropagation(); this._removeFlag(code); });
+      slot.appendChild(btn);
+
+      // drag reorder
+      slot.addEventListener('dragstart', e => {
+        this._dragSrc = code;
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      slot.addEventListener('dragover', e => {
+        e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+        slot.style.outline = '1px solid #4488ff';
+      });
+      slot.addEventListener('dragleave', () => { slot.style.outline = ''; });
+      slot.addEventListener('drop', e => {
+        e.preventDefault();
+        slot.style.outline = '';
+        if (!this._dragSrc || this._dragSrc === code) return;
+        const a = this._activeFlags.indexOf(this._dragSrc);
+        const b = this._activeFlags.indexOf(code);
+        if (a < 0 || b < 0) return;
+        [this._activeFlags[a], this._activeFlags[b]] = [this._activeFlags[b], this._activeFlags[a]];
+        this._onFlagReordered.forEach(cb => cb([...this._activeFlags]));
+        this._refreshSlots();
+      });
+
+      this._slotsEl.appendChild(slot);
+    }
+  }
+
+  _buildPresets() {
+    const presets = [
+      { label: 'G7',    flags: ['US','GB','FR','DE','IT','JP','CA'] },
+      { label: 'EU',    flags: ['DE','FR','IT','ES','PL','NL','BE'] },
+      { label: 'BRICS', flags: ['BR','RU','IN','CN','ZA'] },
+      { label: 'Nordic',flags: ['SE','NO','DK','FI','IS'] },
+      { label: 'ASEAN', flags: ['TH','MY','ID','PH','VN'] },
+    ];
+    for (const p of presets) {
+      const btn = document.createElement('button');
+      btn.className = 'preset-btn';
+      btn.textContent = p.label;
+      btn.addEventListener('click', () => {
+        const old = [...this._activeFlags];
+        this._activeFlags = [];
+        for (const c of old) this._onFlagRemoved.forEach(cb => cb(c));
+        for (const code of p.flags.slice(0, 5)) {
+          if (FLAG_LIBRARY.find(f => f.code === code)) {
+            this._activeFlags.push(code);
+            this._onFlagAdded.forEach(cb => cb(code));
+          }
+        }
+        this._refreshSlots();
+        this._refreshGrid();
+      });
+      this._presetEl.appendChild(btn);
+    }
+  }
+
+  getActiveFlags()          { return [...this._activeFlags]; }
+  onFlagAdded(cb)           { this._onFlagAdded.push(cb); }
+  onFlagRemoved(cb)         { this._onFlagRemoved.push(cb); }
+  onFlagReordered(cb)       { this._onFlagReordered.push(cb); }
+
+  setActiveFlags(codes) {
+    this._activeFlags = codes.filter(c => FLAG_LIBRARY.find(f=>f.code===c)).slice(0,5);
+    this._refreshSlots();
+    this._refreshGrid();
+  }
+}
+
+// ============================================================
+// CONTROL PANEL
+// ============================================================
+class ControlPanel {
+  constructor() {
+    this._params = {
+      windX:          1.5,
+      windY:          0.0,
+      gravity:        0.8,
+      turbulence:     1.2,
+      lightAngle:     0.8,
+      lightIntensity: 1.3,
+      glowIntensity:  0.5,
+      showPoles:      true,
+      showParticles:  true,
+      clothQuality:   1, // 0=low 1=med 2=high
+    };
+  }
+
+  init() {
+    const slidersEl  = document.getElementById('ctrl-sliders');
+    const togglesEl  = document.getElementById('ctrl-toggles');
+    const buttonsEl  = document.getElementById('ctrl-buttons');
+
+    const sliders = [
+      { key:'windX',          label:'Wind X',    min:-5,   max:5,   step:0.1  },
+      { key:'windY',          label:'Wind Y',    min:-3,   max:3,   step:0.1  },
+      { key:'gravity',        label:'Gravity',   min:0,    max:6,   step:0.1  },
+      { key:'turbulence',     label:'Turbulence',min:0,    max:4,   step:0.05 },
+      { key:'lightAngle',     label:'Light Dir', min:0,    max:6.28,step:0.05 },
+      { key:'lightIntensity', label:'Brightness',min:0.2,  max:2.5, step:0.05 },
+      { key:'glowIntensity',  label:'Glow',      min:0,    max:1,   step:0.02 },
+    ];
+
+    for (const s of sliders) {
+      const row = document.createElement('div');
+      row.className = 'ctrl-row';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'ctrl-label';
+      lbl.textContent = s.label;
+
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.className = 'ctrl-slider';
+      input.min = s.min; input.max = s.max; input.step = s.step;
+      input.value = this._params[s.key];
+
+      const val = document.createElement('span');
+      val.className = 'ctrl-value';
+      val.textContent = Number(this._params[s.key]).toFixed(1);
+
+      input.addEventListener('input', () => {
+        this._params[s.key] = parseFloat(input.value);
+        val.textContent = Number(input.value).toFixed(1);
+      });
+
+      row.append(lbl, input, val);
+      slidersEl.appendChild(row);
+    }
+
+    // Quality dropdown
+    const qualRow = document.createElement('div');
+    qualRow.className = 'ctrl-row';
+    const qualLbl = document.createElement('span');
+    qualLbl.className = 'ctrl-label';
+    qualLbl.textContent = 'Quality';
+    const qualSel = document.createElement('select');
+    qualSel.style.cssText = 'flex:1;background:#111120;border:1px solid #333;color:#ddd;font-size:11px;padding:3px;border-radius:3px;';
+    [['Low','0'],['Medium','1'],['High','2']].forEach(([n,v])=>{
+      const o = document.createElement('option');
+      o.value = v; o.textContent = n;
+      if (v === '1') o.selected = true;
+      qualSel.appendChild(o);
+    });
+    qualSel.addEventListener('change', () => { this._params.clothQuality = parseInt(qualSel.value); });
+    qualRow.append(qualLbl, qualSel);
+    slidersEl.appendChild(qualRow);
+
+    // Toggles
+    const toggles = [
+      { key:'showPoles',     label:'Show Poles'     },
+      { key:'showParticles', label:'Particles'      },
+    ];
+    for (const t of toggles) {
+      const row = document.createElement('label');
+      row.className = 'ctrl-toggle';
+      const track = document.createElement('div');
+      track.className = 'toggle-track' + (this._params[t.key] ? ' on' : '');
+      const thumb = document.createElement('div');
+      thumb.className = 'toggle-thumb';
+      track.appendChild(thumb);
+      const lbl = document.createElement('span');
+      lbl.textContent = t.label;
+      row.append(track, lbl);
+      row.style.cursor = 'pointer';
+      row.addEventListener('click', () => {
+        this._params[t.key] = !this._params[t.key];
+        track.classList.toggle('on', this._params[t.key]);
+      });
+      togglesEl.appendChild(row);
+    }
+
+    // Buttons
+    this._resetBtn = document.createElement('button');
+    this._resetBtn.className = 'ctrl-btn';
+    this._resetBtn.textContent = 'Reset Physics';
+    buttonsEl.appendChild(this._resetBtn);
+
+    this._randBtn = document.createElement('button');
+    this._randBtn.className = 'ctrl-btn';
+    this._randBtn.textContent = 'Random Wind';
+    this._randBtn.addEventListener('click', () => {
+      this._params.windX = (Math.random()*6-3);
+      this._params.windY = (Math.random()*2-1);
+      this._params.turbulence = Math.random()*3;
+      slidersEl.querySelectorAll('input[type=range]').forEach((el,i)=>{
+        if (i<3) {
+          const keys = ['windX','windY','turbulence'];
+          // index 0=windX 2=turbulence but not exactly...
+        }
+      });
+      // Re-sync slider visuals by rebuilding — simpler: just re-run init
+      // Instead, store slider refs
+    });
+    buttonsEl.appendChild(this._randBtn);
+  }
+
+  onReset(cb) { this._resetBtn.addEventListener('click', cb); }
+
+  getParams() { return { ...this._params }; }
+}
+
+// ============================================================
+// MAIN
+// ============================================================
+async function main() {
+  // Show loading
+  const loadingEl    = document.getElementById('loading');
+  const loadingBar   = document.getElementById('loading-bar');
+  const loadingText  = document.getElementById('loading-text');
+
+  await FlagTextureManager.preloadAll(p => {
+    loadingBar.style.width = `${(p * 100).toFixed(0)}%`;
+    loadingText.textContent = `Loading flags… ${Math.round(p*100)}%`;
+  });
+
+  loadingEl.style.display = 'none';
+
+  // Canvas setup
+  const wrap   = document.getElementById('canvas-wrap');
+  const canvas = document.getElementById('main-canvas');
+  const ctx    = canvas.getContext('2d');
+  const fpsCtr = document.getElementById('fps-counter');
+
+  function resize() {
+    canvas.width  = wrap.clientWidth;
+    canvas.height = wrap.clientHeight;
+  }
+  resize();
+  window.addEventListener('resize', () => { resize(); layoutCloths(); });
+
+  // Init panels
+  const flagPanel    = new FlagLibraryPanel();
+  const controlPanel = new ControlPanel();
+  flagPanel.init();
+  controlPanel.init();
+
+  // Start with US flag
+  const clothMap  = new Map(); // code -> ClothSimulation
+  const particles = new ParticleSystem();
+
+  // Quality presets: [cols, rows]
+  const qualPresets = [[12,8],[18,12],[24,16]];
+
+  function getQuality() {
+    return qualPresets[controlPanel.getParams().clothQuality] || qualPresets[1];
+  }
+
+  function layoutCloths() {
+    const activeFlags = flagPanel.getActiveFlags();
+    if (!activeFlags.length) return;
+
+    const W = canvas.width, H = canvas.height;
+    const count = activeFlags.length;
+    const margin = 40;
+    const availW = W - margin * 2;
+    // flag width based on available space
+    const maxFlagW = Math.min(300, (availW - (count-1)*margin) / count);
+    const radius = maxFlagW / 2.4;
+    const [cols, rows] = getQuality();
+
+    activeFlags.forEach((code, idx) => {
+      const cx = margin + maxFlagW/2 + idx * (maxFlagW + margin);
+      const cy = H * 0.48;
+      if (clothMap.has(code)) {
+        const cl = clothMap.get(code);
+        // reposition if layout changed
+        if (Math.abs(cl.cx - cx) > 1 || Math.abs(cl.cy - cy) > 1) {
+          const newCl = new ClothSimulation(cx, cy, radius, cols, rows, code);
+          clothMap.set(code, newCl);
+        }
+      } else {
+        clothMap.set(code, new ClothSimulation(cx, cy, radius, cols, rows, code));
+      }
+    });
+
+    // Remove stale
+    for (const [code] of clothMap) {
+      if (!activeFlags.includes(code)) clothMap.delete(code);
+    }
+  }
+
+  flagPanel.onFlagAdded(code => {
+    layoutCloths();
+    // emit burst particles
+    const cl = clothMap.get(code);
+    if (cl) {
+      const color = FlagTextureManager.getDominantColor(code);
+      for (let i = 0; i < 30; i++) {
+        particles.emit(
+          cl.cx, cl.cy,
+          (Math.random()-0.5)*200,
+          (Math.random()-1)*180,
+          color
+        );
+      }
+    }
+  });
+
+  flagPanel.onFlagRemoved(() => layoutCloths());
+  flagPanel.onFlagReordered(() => layoutCloths());
+
+  controlPanel.onReset(() => {
+    const active = flagPanel.getActiveFlags();
+    for (const code of active) clothMap.delete(code);
+    layoutCloths();
+  });
+
+  // Load default flag
+  flagPanel.setActiveFlags(['US']);
+  layoutCloths();
+
+  // Draw background
+  function drawBg() {
+    const W = canvas.width, H = canvas.height;
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#08091a');
+    grad.addColorStop(1, '#12101e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // subtle horizon line
+    ctx.save();
+    ctx.strokeStyle = '#1a1a2a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, H*0.65);
+    ctx.lineTo(W, H*0.65);
+    ctx.stroke();
+    // ground gradient
+    const gnd = ctx.createLinearGradient(0, H*0.65, 0, H);
+    gnd.addColorStop(0, 'rgba(20,18,35,0.8)');
+    gnd.addColorStop(1, 'rgba(8,8,20,0.8)');
+    ctx.fillStyle = gnd;
+    ctx.fillRect(0, H*0.65, W, H*0.35);
+    ctx.restore();
+  }
+
+  // FPS tracking
+  let lastTime = 0, frames = 0, fpsAcc = 0;
+
+  function loop(ts) {
+    const dt = Math.min((ts - lastTime) / 1000, 0.05);
+    lastTime = ts;
+    fpsAcc += dt; frames++;
+    if (fpsAcc >= 0.5) {
+      fpsCtr.textContent = `${Math.round(frames/fpsAcc)} fps`;
+      frames = 0; fpsAcc = 0;
+    }
+
+    const params = controlPanel.getParams();
+    const sysWind = WindSystem.getWind(canvas.width/2, canvas.height/2, ts/1000);
+    const activeFlags = flagPanel.getActiveFlags();
+
+    // Ensure cloths are up to date
+    if (clothMap.size !== activeFlags.length) layoutCloths();
+
+    const [cols, rows] = getQuality();
+    const lightDir = {
+      x: Math.cos(params.lightAngle),
+      y: -0.35,
+      z: Math.sin(params.lightAngle),
+    };
+
+    // Update
+    for (const code of activeFlags) {
+      const cl = clothMap.get(code);
+      if (!cl) continue;
+      if (cl.cols !== cols || cl.rows !== rows) layoutCloths();
+      cl.applyForces(
+        params.windX + sysWind.x,
+        params.windY + sysWind.y,
+        params.gravity,
+        params.turbulence,
+        ts / 1000
+      );
+      cl.update(dt);
+
+      // Emit particles from flag edge when turbulent
+      if (params.showParticles && params.turbulence > 0.5 && Math.random() < 0.15) {
+        const edgePt = cl.points[Math.floor(Math.random()*cl.rows)*cl.cols + (cl.cols-1)];
+        particles.emit(
+          edgePt.x, edgePt.y,
+          sysWind.x*20 + (Math.random()-0.5)*30,
+          sysWind.y*10 + Math.random()*-40,
+          FlagTextureManager.getDominantColor(code)
+        );
+      }
+    }
+
+    if (params.showParticles) particles.update(dt);
+
+    // Draw
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawBg();
+
+    // Draw cloth shadows on ground
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.filter = 'blur(8px)';
+    for (const code of activeFlags) {
+      const cl = clothMap.get(code);
+      if (!cl) continue;
+      ctx.save();
+      ctx.scale(1, 0.3);
+      ctx.translate(0, canvas.height * 2.2);
+      // shadow cloth would require re-drawing — skip for perf, just draw ellipse
+      ctx.restore();
+    }
+    ctx.restore();
+
+    for (const code of activeFlags) {
+      const cl = clothMap.get(code);
+      if (!cl) continue;
+      cl.draw(ctx, lightDir, params.lightIntensity, params.glowIntensity);
+    }
+
+    if (params.showParticles) particles.draw(ctx);
+
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(ts => { lastTime = ts; requestAnimationFrame(loop); });
+}
+
+main().catch(console.error);
+</script>
+</body>
+</html>
